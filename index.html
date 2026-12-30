@@ -1,185 +1,97 @@
 
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#080b12">
-<title>POCKET AI CRYPTO</title>
-
-<link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="manifest" href="manifest.json">
-
-<style>
-*{box-sizing:border-box}
-body{
- margin:0;background:#080b12;color:#fff;
- font-family:Arial,sans-serif
-}
-header{
- padding:22px;background:#101725;
- border-bottom:1px solid #263044
-}
-h1{margin:0;color:#00e5a0;font-size:24px}
-header p{color:#8995a8;font-size:12px}
-main{padding:16px;max-width:950px;margin:auto}
-.status,.card{
- background:#111b29;padding:15px;border-radius:12px;
- margin-bottom:12px
-}
-.dot{color:#00e5a0}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.card small{color:#8b9bb1}
-.card h2{margin:10px 0;color:#00e5a0}
-h3{margin-top:25px}
-.table-wrap{overflow-x:auto}
-table{
- width:100%;border-collapse:collapse;
- background:#111b29;border-radius:10px;overflow:hidden
-}
-th,td{
- padding:13px 9px;text-align:center;
- border-bottom:1px solid #263044;font-size:12px;
- white-space:nowrap
-}
-th{color:#8b9bb1}
-.buy{color:#00e5a0;font-weight:bold}
-.sell{color:#ff5268;font-weight:bold}
-.wait{color:#f5c451;font-weight:bold}
-.note{color:#8290a5;font-size:11px;line-height:1.8}
-button{
- background:#00d99a;color:#00150e;border:0;
- padding:12px 18px;border-radius:8px;font-weight:bold
-}
-</style>
-</head>
-
-<body>
-<header>
-<h1>POCKET AI CRYPTO</h1>
-<p>LIVE CRYPTO MARKET SCANNER</p>
-</header>
-
-<main>
-<div class="status">
-<span class="dot">●</span>
-<span id="status">جاري الاتصال بالسوق...</span>
-<br>
-<small id="updated">في انتظار البيانات</small>
-</div>
-
-<div class="cards">
-<div class="card">
-<small>عدد العملات المتابعة</small>
-<h2 id="count">0</h2>
-</div>
-<div class="card">
-<small>أفضل فرصة مرصودة</small>
-<h2 id="best">WAIT</h2>
-</div>
-</div>
-
-<h3>إشارات السوق المباشرة</h3>
-
-<div class="table-wrap">
-<table>
-<thead>
-<tr>
-<th>العملة</th>
-<th>السعر</th>
-<th>التغير 24h</th>
-<th>الإشارة</th>
-</tr>
-</thead>
-<tbody id="markets">
-<tr><td colspan="4">جاري تحميل البيانات...</td></tr>
-</tbody>
-</table>
-</div>
-
-<p class="note">
-مصدر البيانات: Binance Spot.
-تحديث العرض كل 5 ثوانٍ.
-الإشارات تجريبية وليست توصيات مضمونة.
-درجة المخاطر ليست احتمال الربح أو الخسارة.
-لا يتم تنفيذ أي تداول حقيقي.
-</p>
-</main>
-
-<script>
 let prices = {};
 let previous = {};
 let socket;
-let reconnectTimer;
+let restTimer;
+
+async function loadBackup(){
+ try{
+  const response = await fetch(
+   "https://api.binance.com/api/v3/ticker/24hr"
+  );
+  if(!response.ok) throw new Error("API error");
+
+  const data = await response.json();
+
+  data.forEach(item=>{
+   if(!item.symbol.endsWith("USDT")) return;
+
+   const price = Number(item.lastPrice);
+   if(!Number.isFinite(price)) return;
+
+   const old = prices[item.symbol];
+   if(old) previous[item.symbol] = old.price;
+
+   prices[item.symbol] = {
+    price,
+    change:Number(item.priceChangePercent),
+    time:Date.now()
+   };
+  });
+
+  document.getElementById("status").textContent =
+   "متصل - البيانات المباشرة تعمل";
+
+  render();
+ }catch(error){
+  document.getElementById("status").textContent =
+   "تعذر جلب البيانات - تحقق من الاتصال";
+ }
+}
 
 function connect(){
- if(socket && socket.readyState === WebSocket.OPEN) return;
-
  socket = new WebSocket(
   "wss://stream.binance.com:9443/ws/!ticker@arr"
  );
 
- socket.onopen = () => {
+ socket.onopen = ()=>{
   document.getElementById("status").textContent =
    "متصل بالسوق المباشر";
  };
 
- socket.onmessage = event => {
+ socket.onmessage = event=>{
   try{
    const data = JSON.parse(event.data);
 
-   data.forEach(item => {
+   data.forEach(item=>{
     if(!item.s.endsWith("USDT")) return;
 
     const price = Number(item.c);
     if(!Number.isFinite(price)) return;
 
     const old = prices[item.s];
-
     if(old) previous[item.s] = old.price;
 
     prices[item.s] = {
-     price:price,
+     price,
      change:Number(item.P),
      time:Date.now()
     };
    });
-  }catch(error){
-   console.log("Data error");
-  }
+  }catch(error){}
  };
 
- socket.onerror = () => {
+ socket.onclose = ()=>{
   document.getElementById("status").textContent =
-   "خطأ في الاتصال";
- };
-
- socket.onclose = () => {
-  document.getElementById("status").textContent =
-   "انقطع الاتصال - إعادة المحاولة";
-  clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(connect,3000);
+   "WebSocket غير متصل - استعمال المصدر الاحتياطي";
  };
 }
 
 function getSignal(symbol,data){
  const old = previous[symbol];
-
  if(!old || old === data.price) return "WAIT";
 
- const movement = (data.price-old)/old*100;
-
- if(movement > 0.015) return "BUY";
- if(movement < -0.015) return "SELL";
-
+ const move = (data.price-old)/old*100;
+ if(move > 0.015) return "BUY";
+ if(move < -0.015) return "SELL";
  return "WAIT";
 }
 
 function render(){
  const rows = Object.entries(prices)
-  .filter(([symbol,data]) =>
+  .filter(([symbol,data])=>
    symbol.endsWith("USDT") &&
-   Date.now()-data.time < 20000
+   Date.now()-data.time < 30000
   )
   .sort((a,b)=>
    Math.abs(b[1].change)-Math.abs(a[1].change)
@@ -192,39 +104,33 @@ function render(){
  if(!rows.length){
   document.getElementById("markets").innerHTML =
    '<tr><td colspan="4">في انتظار بيانات السوق...</td></tr>';
-  document.getElementById("best").textContent = "WAIT";
+  document.getElementById("best").textContent="WAIT";
   return;
  }
 
- let html = "";
- let best = "WAIT";
+ let html="";
+ let best="WAIT";
 
  rows.forEach(([symbol,data])=>{
-  const signal = getSignal(symbol,data);
+  const s=getSignal(symbol,data);
+  if(best==="WAIT" && s!=="WAIT") best=symbol;
 
-  if(best === "WAIT" && signal !== "WAIT")
-   best = symbol;
-
-  const cls = signal.toLowerCase();
-
-  html += `
+  html+=`
    <tr>
     <td>${symbol}</td>
     <td>${data.price}</td>
     <td>${data.change.toFixed(2)}%</td>
-    <td class="${cls}">${signal}</td>
-   </tr>
-  `;
+    <td class="${s.toLowerCase()}">${s}</td>
+   </tr>`;
  });
 
- document.getElementById("markets").innerHTML = html;
- document.getElementById("best").textContent = best;
- document.getElementById("updated").textContent =
+ document.getElementById("markets").innerHTML=html;
+ document.getElementById("best").textContent=best;
+ document.getElementById("updated").textContent=
   "آخر تحديث: "+new Date().toLocaleTimeString();
 }
 
 connect();
+loadBackup();
+restTimer=setInterval(loadBackup,5000);
 setInterval(render,5000);
-</script>
-</body>
-</html>
