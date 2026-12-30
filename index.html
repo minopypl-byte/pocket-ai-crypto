@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POCKET AI CRYPTO</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080b12;color:#fff;font-family:Arial,sans-serif}
+header{padding:22px;background:#101725;border-bottom:1px solid #263044}
+h1{margin:0;color:#00e5a0;font-size:23px}
+header p{color:#8995a8;font-size:12px}
+main{padding:15px;max-width:900px;margin:auto}
+.status{background:#111b29;padding:13px;border-radius:10px;margin-bottom:15px}
+.dot{color:#00e5a0}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.card{background:#111b29;padding:15px;border-radius:12px}
+.card small{color:#8b9bb1}
+.card h2{margin:10px 0;color:#00e5a0}
+h3{margin-top:25px}
+table{width:100%;border-collapse:collapse;background:#111b29;border-radius:10px;overflow:hidden}
+th,td{padding:12px 8px;text-align:left;border-bottom:1px solid #263044;font-size:12px}
+th{color:#8b9bb1}
+.buy{color:#00e5a0;font-weight:bold}
+.sell{color:#ff5268;font-weight:bold}
+.wait{color:#f5c451;font-weight:bold}
+.note{color:#8290a5;font-size:11px;line-height:1.6;margin-top:20px}
+button{background:#00d99a;color:#00150e;border:0;padding:12px 18px;border-radius:8px;font-weight:bold}
+</style>
+</head>
+<body>
+<header>
+<h1>POCKET AI CRYPTO</h1>
+<p>LIVE MARKET SCANNER · EXPERIMENTAL AI</p>
+</header>
+
+<main>
+<div class="status">
+<span class="dot">●</span>
+<span id="status">Connecting to market...</span>
+<br><small id="updated">Waiting for live prices</small>
+</div>
+
+<div class="cards">
+<div class="card">
+<small>COINS TRACKED</small>
+<h2 id="count">0</h2>
+</div>
+<div class="card">
+<small>BEST OPPORTUNITY</small>
+<h2 id="best">WAIT</h2>
+</div>
+</div>
+
+<h3>LIVE MARKET SIGNALS</h3>
+<table>
+<thead>
+<tr>
+<th>COIN</th>
+<th>PRICE</th>
+<th>CHANGE</th>
+<th>SIGNAL</th>
+</tr>
+</thead>
+<tbody id="markets">
+<tr><td colspan="4">Loading market data...</td></tr>
+</tbody>
+</table>
+
+<p class="note">
+Data source: Binance public market data.<br>
+Refresh: every 5 seconds.<br>
+Signals are experimental estimates, not guaranteed predictions.
+The risk score is not a probability of profit or loss.
+No real-money trades are executed.
+</p>
+</main>
+
+<script>
+const socket = new WebSocket(
+"wss://stream.binance.com:9443/ws/!ticker@arr"
+);
+
+let prices = {};
+let previous = {};
+let lastUpdate = 0;
+
+socket.onopen = () => {
+document.getElementById("status").textContent =
+"Connected to Binance live market";
+};
+
+socket.onmessage = event => {
+const data = JSON.parse(event.data);
+data.forEach(item => {
+if (!item.s.endsWith("USDT")) return;
+const price = Number(item.c);
+if (!Number.isFinite(price)) return;
+previous[item.s] = prices[item.s] || price;
+prices[item.s] = {
+price,
+change: Number(item.P)
+};
+});
+lastUpdate = Date.now();
+};
+
+socket.onerror = () => {
+document.getElementById("status").textContent =
+"Connection error - trying to reconnect";
+};
+
+socket.onclose = () => {
+document.getElementById("status").textContent =
+"Disconnected - refresh the page";
+};
+
+function signal(symbol, data) {
+const old = previous[symbol];
+if (!old || old === data.price) return "WAIT";
+const move = (data.price - old) / old * 100;
+if (move > 0.015) return "BUY";
+if (move < -0.015) return "SELL";
+return "WAIT";
+}
+
+function render() {
+const rows = Object.entries(prices)
+.filter(([symbol]) => symbol.endsWith("USDT"))
+.sort((a,b) => Math.abs(b[1].change)-Math.abs(a[1].change))
+.slice(0,40);
+
+document.getElementById("count").textContent =
+Object.keys(prices).length;
+
+if (!rows.length) return;
+
+let best = "WAIT";
+let html = "";
+
+rows.forEach(([symbol,data]) => {
+const s = signal(symbol,data);
+if (best === "WAIT" && s !== "WAIT") best = symbol;
+
+const cls = s.toLowerCase();
+html += `<tr>
+<td>${symbol}</td>
+<td>${data.price}</td>
+<td>${data.change.toFixed(2)}%</td>
+<td class="${cls}">${s}</td>
+</tr>`;
+});
+
+document.getElementById("best").textContent = best;
+document.getElementById("markets").innerHTML = html;
+document.getElementById("updated").textContent =
+"Last update: " + new Date(lastUpdate).toLocaleTimeString();
+}
+
+setInterval(render,5000);
+</script>
+</body>
+</html>
